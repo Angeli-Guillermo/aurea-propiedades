@@ -29,6 +29,10 @@ interface LeadRequestBody {
   message?: unknown;
   consent?: unknown;
   source?: unknown;
+  propertyId?: unknown;
+  propertyTitle?: unknown;
+  propertyNeighborhood?: unknown;
+  propertyUrl?: unknown;
   submittedAt?: unknown;
 }
 
@@ -36,6 +40,7 @@ const INTENT_LABELS: Record<string, string> = {
   vender: 'Quiero vender',
   valorar: 'Quiero una tasación',
   comprar: 'Busco comprar',
+  visita: 'Pedido de visita',
 };
 
 function escapeHtml(value: string): string {
@@ -103,13 +108,28 @@ export default async function handler(req: Request): Promise<Response> {
   const location = asString(body.location);
   const message = asString(body.message);
   const isNewsletter = intentRaw === 'newsletter';
+  // Pedido de visita desde una ficha (auditoría 13-dic-2026): no trae zona,
+  // trae el inmueble. Se valida y se arma el mail aparte de la tasación.
+  const isVisit = intentRaw === 'visita';
+  const propertyId = asString(body.propertyId);
+  const propertyTitle = asString(body.propertyTitle);
+  const propertyNeighborhood = asString(body.propertyNeighborhood);
+  const propertyUrlRaw = asString(body.propertyUrl);
+  // Sólo links al propio sitio: el mail interno no debe llevar URLs arbitrarias.
+  const propertyUrl = /^https:\/\/cini\.com\.ar\/propiedades\/[a-z0-9-]+\/$/i.test(propertyUrlRaw)
+    ? propertyUrlRaw
+    : '';
 
   // Validación mínima defensiva: el formulario real ya valida con Zod/regex
   // del lado del cliente (ValuationForm o NewsletterSignup), esto es solo
   // para no mandar un mail vacío si alguien pega un POST directo. El
   // newsletter manda un payload mucho más chico (solo email) que el
   // formulario de tasación — no exigirle los mismos campos.
-  if (!email || (!isNewsletter && (!name || !phone || !location))) {
+  if (
+    !email ||
+    (!isNewsletter && (!name || !phone)) ||
+    (isVisit ? !propertyId || !propertyTitle : !isNewsletter && !location)
+  ) {
     return new Response(JSON.stringify({ error: 'Faltan campos obligatorios' }), { status: 400 });
   }
 
@@ -122,7 +142,22 @@ export default async function handler(req: Request): Promise<Response> {
     ? 'Alta newsletter'
     : (Object.hasOwn(INTENT_LABELS, intentRaw) ? INTENT_LABELS[intentRaw] : intentRaw) || '(no especificado)';
 
-  const html = isNewsletter
+  const sentAt = new Date().toLocaleString('es-AR', { timeZone: 'America/Argentina/Buenos_Aires' });
+
+  const html = isVisit
+    ? `
+      <h2>Pedido de visita — Consultora Internacional</h2>
+      <p><strong>Propiedad:</strong> ${escapeHtml(propertyTitle)}${propertyNeighborhood ? ` (${escapeHtml(propertyNeighborhood)})` : ''}</p>
+      <p><strong>Código:</strong> ${escapeHtml(propertyId)}</p>
+      ${propertyUrl ? `<p><strong>Ficha:</strong> <a href="${escapeHtml(propertyUrl)}">${escapeHtml(propertyUrl)}</a></p>` : ''}
+      <p><strong>Nombre:</strong> ${escapeHtml(name)}</p>
+      <p><strong>Email:</strong> ${escapeHtml(email)}</p>
+      <p><strong>Teléfono:</strong> ${escapeHtml(phone)}</p>
+      ${message ? `<p><strong>Días y horarios:</strong> ${escapeHtml(message)}</p>` : ''}
+      <hr />
+      <p style="color:#888;font-size:12px">Enviado desde cini.com.ar el ${sentAt}</p>
+    `
+    : isNewsletter
     ? `
       <h2>Nueva alta de newsletter — Consultora Internacional</h2>
       <p><strong>Email:</strong> ${escapeHtml(email)}</p>
@@ -151,7 +186,11 @@ export default async function handler(req: Request): Promise<Response> {
       from: 'Consultora Internacional <notificaciones@cini.com.ar>',
       to: [notifyEmail],
       reply_to: email,
-      subject: isNewsletter ? `Nueva alta de newsletter — ${email}` : `Nuevo lead: ${intentLabel} — ${name}`,
+      subject: isVisit
+        ? `Pedido de visita: ${propertyTitle} (${propertyId}) — ${name}`
+        : isNewsletter
+          ? `Nueva alta de newsletter — ${email}`
+          : `Nuevo lead: ${intentLabel} — ${name}`,
       html,
     }),
   });
@@ -159,6 +198,13 @@ export default async function handler(req: Request): Promise<Response> {
   if (!resendRes.ok) {
     const errText = await resendRes.text().catch(() => '');
     console.error('[api/leads] Resend devolvió error:', resendRes.status, errText);
+    // Respaldo: si el mail no sale, el lead queda en los logs de Vercel para
+    // poder recuperarlo a mano (el usuario además ve la opción de mandarlo
+    // por WhatsApp o mail desde el formulario).
+    console.error(
+      '[api/leads] Lead no entregado:',
+      JSON.stringify({ intent: intentRaw, name, email, phone, location, message, propertyId, propertyTitle, sentAt }),
+    );
     return new Response(JSON.stringify({ error: 'No se pudo enviar el email' }), { status: 502 });
   }
 

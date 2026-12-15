@@ -29,3 +29,13 @@ test('un email inválido se rechaza', async ({ app, screen }) => {
 
   await expect(screen.getByText('Revisá el email: no parece una dirección válida.')).toBeVisible();
 });
+
+test('el teléfono muestra un ejemplo argentino y acepta números locales', async ({ app, screen }) => {
+  await app.open('/#contacto');
+
+  await screen.getByLabel('Teléfono').fill('15 6023 7430');
+  await screen.getByRole('button', 'Solicitar tasación gratuita').click();
+
+  await expect(screen.getByText('Necesitamos tu nombre para poder llamarte.')).toBeVisible();
+  await expect(screen.getByText('Revisá el teléfono: por ejemplo 11 2345 6789 o +54 9 11 2345 6789.')).not.toBeVisible();
+});

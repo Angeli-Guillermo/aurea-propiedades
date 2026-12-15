@@ -36,7 +36,7 @@ const vite = await createServer({ root, server: { middlewareMode: true }, appTyp
 
 try {
   const { MOCK_PROPERTIES: props } = await vite.ssrLoadModule('/src/data/properties.mock.ts');
-  const { SITE, whatsappUrl } = await vite.ssrLoadModule('/src/data/site.ts');
+  const { SITE, whatsappUrl, mailtoUrl } = await vite.ssrLoadModule('/src/data/site.ts');
   const { formatPrice, formatArea, cleanScrapedDescription } = await vite.ssrLoadModule('/src/lib/format.ts');
   const { PROPERTY_TYPE_LABELS } = await vite.ssrLoadModule('/src/types/property.ts');
   if (!props?.length) throw new Error('No hay propiedades para generar fichas.');
@@ -181,7 +181,8 @@ ${specs.map(([k, v]) => `      <li><strong>${esc(v)}</strong>${esc(k)}</li>`).jo
     </ul>
     <div class="actions">
       <a class="btn btn-primary" href="${esc(whatsappUrl(`Hola, me interesa la propiedad "${p.title}" (${p.neighborhood}). ¿Podemos hablar? ${url}`))}" rel="noopener">Consultar por WhatsApp</a>
-      <a class="btn btn-secondary" href="/#contacto">Dejar mis datos</a>
+      <a class="btn btn-secondary" href="/?propiedad=${encodeURIComponent(p.id)}&amp;visita=1">Pedir visita</a>
+      <a class="btn btn-secondary" href="${esc(mailtoUrl(`Consulta por ${p.title}`, `Hola, quisiera más información sobre esta propiedad (código ${p.id}):\n${url}\n\n`))}">Consultar por mail</a>
     </div>
     <section>
       <h2>Descripción</h2>
