@@ -2,11 +2,13 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { CheckCircle2, Loader2, Send, TriangleAlert } from 'lucide-react';
+import { CheckCircle2, Loader2, Send } from 'lucide-react';
 
 import {
   LEAD_INTENTS,
   LEAD_INTENT_LABELS,
+  PHONE_PLACEHOLDER,
+  leadAsText,
   leadSchema,
   submitLead,
   type LeadFormInput,
@@ -14,6 +16,7 @@ import {
 } from '@/api/leads';
 import { marcarEvento } from '@/lib/clarity';
 import { Button } from '@/components/ui/Button';
+import { SendFallback } from '@/components/forms/SendFallback';
 import { cn } from '@/lib/cn';
 import { EASE_OUT_EXPO } from '@/lib/motion';
 
@@ -74,8 +77,8 @@ export function ValuationForm() {
         </span>
         <h3 className="mt-6 font-display text-2xl font-light text-ink-900">Solicitud recibida</h3>
         <p className="mt-3 max-w-sm text-sm leading-relaxed text-ink-600">
-          Te llamamos en menos de 24 horas laborables. Si preferís adelantar algo, respondé al email
-          de confirmación que acabás de recibir.
+          Te llamamos en menos de 24 horas laborables. Si preferís adelantar algo, escribinos por
+          WhatsApp.
         </p>
         <Button variant="outline" className="mt-8" onClick={() => mutation.reset()}>
           Enviar otra consulta
@@ -133,7 +136,7 @@ export function ValuationForm() {
             type="tel"
             inputMode="tel"
             autoComplete="tel"
-            placeholder="+34 600 00 00 00"
+            placeholder={PHONE_PLACEHOLDER}
             aria-invalid={Boolean(errors.phone)}
             className={cn(FIELD_BASE, errors.phone ? 'border-red-400' : 'border-ink-900/12')}
             {...register('phone')}
@@ -214,19 +217,26 @@ export function ValuationForm() {
       </label>
       <FieldError message={errors.consent?.message} />
 
-      {/* Error de envío */}
+      {/* Error de envío: ofrecemos mandar lo mismo por WhatsApp o mail */}
       <AnimatePresence>
         {mutation.isError ? (
-          <motion.p
+          <motion.div
             initial={{ opacity: 0, height: 0 }}
             animate={{ opacity: 1, height: 'auto' }}
             exit={{ opacity: 0, height: 0 }}
-            role="alert"
-            className="mt-5 flex items-start gap-2.5 rounded-xl bg-red-50 px-4 py-3 text-sm text-red-700"
           >
-            <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
-            {mutation.error.message}
-          </motion.p>
+            <SendFallback
+              message={mutation.error.message}
+              subject={`Consulta desde la web: ${LEAD_INTENT_LABELS[mutation.variables.intent]}`}
+              text={leadAsText([
+                ['Nombre', mutation.variables.name],
+                ['Teléfono', mutation.variables.phone],
+                ['Email', mutation.variables.email],
+                ['Zona o dirección', mutation.variables.location],
+                ['Mensaje', mutation.variables.message],
+              ])}
+            />
+          </motion.div>
         ) : null}
       </AnimatePresence>
 

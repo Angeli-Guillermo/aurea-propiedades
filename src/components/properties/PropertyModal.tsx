@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { TouchEvent } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -12,6 +12,7 @@ import {
   Copy,
   LandPlot,
   LayoutGrid,
+  Mail,
   MapPin,
   Maximize,
   Share2,
@@ -24,11 +25,25 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { LazyImage } from '@/components/ui/LazyImage';
 import { Modal } from '@/components/ui/Modal';
 import PropertyLocationMap from '@/components/map/PropertyLocationMap';
-import { whatsappUrl } from '@/data/site';
+import { mailtoUrl, propertyUrl, whatsappUrl } from '@/data/site';
 import { cn } from '@/lib/cn';
 import { cleanScrapedDescription, formatArea, formatPrice } from '@/lib/format';
-import { scrollToId } from '@/lib/scroll';
 import { PROPERTY_TYPE_LABELS, type Property } from '@/types/property';
+
+/** El formulario de visita sólo se descarga cuando alguien lo pide. */
+const VisitForm = lazy(() =>
+  import('@/components/forms/VisitForm').then((module) => ({ default: module.VisitForm })),
+);
+
+/** `?visita=1` en la URL abre la ficha con el formulario de visita desplegado (link de las fichas estáticas). */
+function takeVisitParam(): boolean {
+  if (typeof window === 'undefined') return false;
+  const url = new URL(window.location.href);
+  if (url.searchParams.get('visita') !== '1') return false;
+  url.searchParams.delete('visita');
+  window.history.replaceState(null, '', url.toString());
+  return true;
+}
 
 interface PropertyModalProps {
   property: Property | null;
@@ -42,6 +57,8 @@ export function PropertyModal({ property, shareUrl, onClose }: PropertyModalProp
   const [activeImage, setActiveImage] = useState(0);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [isVisitOpen, setIsVisitOpen] = useState(false);
+  const visitRef = useRef<HTMLDivElement>(null);
 
   // Guardamos la última propiedad para que la animación de salida siga
   // teniendo contenido que renderizar mientras el modal se cierra.
@@ -54,7 +71,18 @@ export function PropertyModal({ property, shareUrl, onClose }: PropertyModalProp
     setActiveImage(0);
     setIsLightboxOpen(false);
     setCopied(false);
+    setIsVisitOpen(property ? takeVisitParam() : false);
   }, [property?.id]);
+
+  // Al desplegar el formulario lo llevamos a la vista (el modal tiene su propio scroll).
+  useEffect(() => {
+    if (!isVisitOpen) return;
+    const timer = window.setTimeout(() => {
+      visitRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      visitRef.current?.querySelector<HTMLInputElement>('input')?.focus({ preventScroll: true });
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [isVisitOpen]);
 
   // Web Share API en mobile (hoja nativa) — en desktop, sin soporte habitual,
   // copiamos el link al portapapeles como alternativa directa.
@@ -153,10 +181,7 @@ export function PropertyModal({ property, shareUrl, onClose }: PropertyModalProp
   const SPEC_COLUMNS = 4;
   const specsFillerCount = (SPEC_COLUMNS - (specs.length % SPEC_COLUMNS)) % SPEC_COLUMNS;
 
-  const requestVisit = () => {
-    onClose();
-    requestAnimationFrame(() => scrollToId('contacto'));
-  };
+  const fichaUrl = propertyUrl(data.slug);
 
   return (
     <>
@@ -331,16 +356,23 @@ export function PropertyModal({ property, shareUrl, onClose }: PropertyModalProp
           </div>
         </div>
 
-        {/* CTA */}
-        <div className="mt-10 flex flex-col gap-3 border-t border-ink-900/10 pt-8 sm:flex-row">
-          <Button size="lg" onClick={requestVisit} className="sm:flex-1">
-            Solicitar visita
+        {/* CTA: visita (formulario propio), WhatsApp y mail, los tres con el inmueble identificado */}
+        <div className="mt-10 flex flex-col gap-3 border-t border-ink-900/10 pt-8 sm:flex-row sm:flex-wrap">
+          <Button
+            size="lg"
+            onClick={() => setIsVisitOpen(true)}
+            aria-expanded={isVisitOpen}
+            aria-controls="pedido-visita"
+            className="sm:flex-1"
+          >
+            <CalendarDays className="size-4" aria-hidden />
+            Pedir visita
           </Button>
           <ButtonLink
             variant="outline"
             size="lg"
             href={whatsappUrl(
-              `Hola, me interesa la propiedad "${data.title}" (${data.neighborhood}). ¿Podemos hablar?`,
+              `Hola, me interesa la propiedad "${data.title}" (${data.neighborhood}). ¿Podemos hablar? ${fichaUrl}`,
             )}
             target="_blank"
             rel="noopener noreferrer"
@@ -348,7 +380,30 @@ export function PropertyModal({ property, shareUrl, onClose }: PropertyModalProp
           >
             Consultar por WhatsApp
           </ButtonLink>
+          <ButtonLink
+            variant="outline"
+            size="lg"
+            href={mailtoUrl(
+              `Consulta por ${data.title}`,
+              `Hola, quisiera más información sobre esta propiedad (código ${data.id}):\n${fichaUrl}\n\n`,
+            )}
+            className="sm:flex-1"
+          >
+            <Mail className="size-4" aria-hidden />
+            Consultar por mail
+          </ButtonLink>
         </div>
+
+        {isVisitOpen ? (
+          <div id="pedido-visita" ref={visitRef} className="mt-6 scroll-mt-4">
+            <Suspense fallback={<div className="h-80 animate-pulse rounded-2xl bg-ink-900/5" />}>
+              <VisitForm
+                key={data.id}
+                property={{ id: data.id, title: data.title, neighborhood: data.neighborhood, url: fichaUrl }}
+              />
+            </Suspense>
+          </div>
+        ) : null}
       </div>
     </Modal>
 

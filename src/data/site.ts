@@ -54,6 +54,16 @@ export function whatsappUrl(message: string = SITE.whatsappMessage): string {
   return `https://wa.me/${SITE.whatsapp}?text=${encodeURIComponent(message)}`;
 }
 
+/** mailto: a la casilla institucional con asunto y cuerpo precargados. */
+export function mailtoUrl(subject: string, body: string, to: string = SITE.email): string {
+  return `mailto:${to}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+/** Link público a la ficha estática de una propiedad (scripts/property-pages.mjs). */
+export function propertyUrl(slug: string): string {
+  return `${SITE.url}/propiedades/${slug}/`;
+}
+
 /** Enlaces de navegación del header (el `id` debe existir como section id). */
 export const NAV_LINKS = [
   { id: 'propiedades', label: 'Propiedades' },
